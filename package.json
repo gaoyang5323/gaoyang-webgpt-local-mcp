@@ -1,11 +1,11 @@
 {
   "name": "gaoyang-webgpt-local-mcp",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "WebGPT to Local MCP by Gaoyang",
   "main": "desktop.cjs",
   "scripts": {
     "start": "node gateway.mjs",
-    "test": "node --test smoke.test.mjs integration.test.mjs"
+    "test": "node --test smoke.test.mjs integration.test.mjs manage.test.mjs"
   },
   "keywords": [],
   "author": "Gaoyang (gaoyang5323)",

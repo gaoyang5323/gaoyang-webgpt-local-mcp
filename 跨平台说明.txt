@@ -1,9 +1,14 @@
-WebGPT to Local MCP by Gaoyang 2.0
-Windows x64 解压后双击 GaoyangMCP.exe。Mac 请使用系统归档实用工具解压对应芯片版本，将GaoyangMCP.app 拖到“应用程序”后启动。两个平台均内置 Electron，不需要安装 Node。Mac 包未签名或公证，若系统拦截，请先核验来源和压缩包哈希，再按系统提示处理。不要关闭系统安全设置。
+WebGPT to Local MCP by Gaoyang  2.1.0
 
-便携版默认仅开放主目录下 XiaotongFiles 文件夹内的常用文本文件，支持列表、读取和审批后新建，不覆盖已有文件。项目目录不会自动共享。已配置 IDEA 的 64342 SSE 端口，可在 IDEA 中启用对应服务。没有启用时，该服务显示离线。配置仅限本机可信用户修改，stdio 启动命令具有本机用户权限。
+Windows x64 解压后运行 GaoyangMCP.exe。Mac 使用系统归档实用工具解压对应版本，移入“应用程序”后启动 GaoyangMCP.app。包内包含运行时。Mac 版未签名或公证，尚未真机测试。不要关闭系统安全设置。
+首次使用时，点击左侧 MCP 服务，添加可信的本机 SSE、Streamable HTTP 或 Stdio 程序。先保存并连接，再点编辑分配各个工具的权限。只读工具会直接运行，具有副作用的工具请设置为需审批。Stdio 启动程序以当前用户身份执行，不要接入来源不明的程序或明文填写密钥。浏览器控制台只能查看、审批和控制连接，新增服务和凭据配置需要桌面应用。
 
-菜单“WebGPT to Local MCP by Gaoyang”可定位 services.json，Windows 按 Alt 显示菜单。Mac 配置保存在 ~/Library/Application Support/XiaotongGateway，Windows 在 %LOCALAPPDATA%\XiaotongGateway。修改服务配置后重启。若电脑已经启动同一网关，应用会复用已有服务；否则退出窗口时一并停止自身启动的网关。运行期间保留窗口才能处理审批，审批 45 秒超时后拒绝。关闭穿透前先等待正在执行的任务结束。
+隧道连接
+在 OpenAI Platform 创建隧道并取得运行密钥，下载官方 tunnel-client，选择其路径并输入 Tunnel ID 和运行密钥。需要时配置本机代理。校验通过后点连接，再到 ChatGPT 插件中选同一隧道，刷新工具并调用 gateway_status。客户端使用出站 HTTPS，从本机运行 relay.mjs，无需路由器端口映射。运行密钥由 Electron safeStorage 加密保存。若已有外部客户端在线，应用不会抢占其端口。保存新配置不会替换当前在线进程。
+自建 HTTPS 穿透单独启用，仅可代理 127.0.0.1:18746/mcp，透传 Bearer 请求头。应用不代为开通公网域名。18743、18744 和 18745 仅限本机。
 
-官方隧道需要自行安装 tunnel-client 及配置所属账号的 Tunnel ID 和运行密钥，配置 stdio main 命令为随附的中继程序。Mac 将应用放在 /Applications 后，可用 /Applications/GaoyangMCP.app/Contents/MacOS/relay 作为命令。Windows 在应用所在目录用 cmd.exe /d /c relay.cmd，确保设置正确的工作目录或使用绝对路径。健康监听设置为 127.0.0.1:18743。客户端连接后在 ChatGPT 刷新插件工具，调用 gateway_status 核对具体服务。密钥不要放在程序目录。此便携包不包含个人隧道配置。
-自建穿透请只代理 127.0.0.1:18746/mcp，通过 HTTPS 透传 Bearer 认证。管理端口 18744 和内部端口 18745 禁止公开。
+文件和任务
+内置文件服务默认关闭。可授权一个具体文件夹，允许读取顶层文本，或再经审批新建，不会覆盖已有文件。该设置不限制外部程序或第三方 MCP。Codex 需要单独安装并登录官方 CLI，选择可执行文件和工作目录。远程队列默认关闭，开启后在 ChatGPT 刷新工具，每次提交、读取结果或取消均需在本机确认。任务内容可能发送给 Codex 使用的模型，消耗登录账号额度。结果只保存在当前进程内。
+
+窗口与更新
+关闭窗口保留托盘，60 秒后释放窗口，点击图标恢复。托盘菜单可退出，独立运行的后台服务单独管理。开机自启默认关闭。更新检查仅通知，不自动安装。私有仓库可选本机 Git 的 GitHub 登录，或仅授权该仓库的只读令牌。请核对 SHA256SUMS.txt 后再升级。

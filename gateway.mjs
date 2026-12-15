@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import {Hub} from './core.mjs'
+import {manager,saveJSON} from './manage.mjs'
 process.chdir(import.meta.dirname)
 process.umask(0o077)
 const port=Number(process.env.XT_PORT||18744)
@@ -20,7 +20,8 @@ if(fs.existsSync(logfile)){
   try{const row=JSON.parse(line);if(row?.at&&row.name)logs.push(row)}catch{}
  }
 }
-let paused=false,custom=null,customKey=null
+const pauseFile=path.join(home,'paused.json')
+let paused=fs.existsSync(pauseFile)?JSON.parse(fs.readFileSync(pauseFile)):false,custom=null,customKey=null
 function audit(row){
  const event={at:new Date().toISOString(),...row}
  logs.unshift(event);logs.splice(80)
@@ -46,11 +47,11 @@ function approval(row,signal){
  })
 }
 const config=process.env.XT_CONFIG||'services.json'
-const services=JSON.parse(fs.readFileSync(config))
-{
- services.unshift({id:'files',label:'本地文件 · XiaotongFiles',type:'stdio',command:process.execPath,args:[path.resolve('files.mjs'),...(process.env.XT_FILES?[process.env.XT_FILES]:[])],embedded:true,read:['list','read'],approve:['create']})
-}
-const hub=new Hub(services,approval,audit)
+const {hub,manage,queue}=manager(home,config,approval,audit)
+const management=secret()
+function shutdown(){queue.active?.child.kill();process.exit()}
+process.on('SIGTERM',shutdown)
+if(process.env.XT_PARENT==='1'){process.stdin.once('end',shutdown);process.stdin.resume()}
 function deny(res,code){res.writeHead(code);res.end()}
 function listen(port,handler){
  return new Promise((resolve,reject)=>{
@@ -89,12 +90,27 @@ await listen(port,async(req,res)=>{
  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'")
  if(req.url==='/'&&req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)}
  if(req.url==='/logo.png'){res.setHeader('Content-Type','image/png');return res.end(logo)}
+ if(req.url==='/panel.js'){res.setHeader('Content-Type','application/javascript');return res.end(fs.readFileSync('panel.js'))}
+ if(req.url==='/panel.css'){res.setHeader('Content-Type','text/css');return res.end(fs.readFileSync('panel.css'))}
  res.setHeader('Content-Type','application/json')
+ if(req.url==='/manage'){
+  if(req.method!=='POST'||req.headers.origin||req.headers['x-local']!==management)return deny(res,403)
+  req.setEncoding('utf8')
+  let body=''
+  for await (const chunk of req){body+=chunk.toString();if(body.length>128000)return deny(res,413)}
+  try{
+   const {cmd,data}=JSON.parse(body)
+   return res.end(JSON.stringify(await manage(cmd,data)))
+  }catch(e){
+   res.statusCode=400
+   return res.end(JSON.stringify({error:e.code?'文件路径无效或无权访问':e.message}))
+  }
+ }
  if(req.url==='/state'&&req.method==='GET')return res.end(JSON.stringify({csrf,ready,paused,custom:!!custom,services:hub.summary(),tools:hub.tools().map(t=>[t.name,t.annotations.readOnlyHint,t.description]),logs,pending:[...pending.values()]}))
  if(req.method!=='POST'||req.headers.origin!=='http://'+admin||req.headers['x-csrf']!==csrf)return deny(res,403)
  if(!/^\/(?:pause|retry|enable|disable|(?:yes|no)\/[a-f0-9]{64})$/.test(req.url))return deny(res,400)
  const [,action,id]=req.url.split('/')
- if(action==='pause'){paused=!paused;if(paused)for(const p of pending.values())p.finish(false)}
+ if(action==='pause'){saveJSON(pauseFile,!paused);paused=!paused;if(paused)for(const p of pending.values())p.finish(false)}
  else if(action==='yes'||action==='no'){if(!pending.has(id))return deny(res,409);pending.get(id).finish(action==='yes'&&!paused)}
  else if(action==='retry')void hub.refresh().catch(console.error)
  else if(action==='enable'&&!custom){
@@ -109,6 +125,7 @@ await listen(port,async(req,res)=>{
 })
 hub.initialDiscovery=Promise.race([hub.refresh().catch(console.error),new Promise(resolve=>setTimeout(resolve,1200))])
 await endpoint(port+1,key,'OpenAI')
+fs.writeFileSync(path.join(home,'manage.key'),management,{mode:0o600})
 fs.writeFileSync(path.join(home,'relay.key'),key)
 fs.writeFileSync(path.join(home,'gateway.pid'),String(process.pid))
 void check()

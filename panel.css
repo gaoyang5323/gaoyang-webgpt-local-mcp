@@ -1,0 +1,25 @@
+.web .desktop{display:none}
+aside{overflow:auto}aside .nav{padding:10px 13px;flex-shrink:0}
+.brand{padding-bottom:13px}.cap{margin-top:10px}.foot{padding:14px 11px}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);color:white;z-index:10;max-width:85vw;background:#243150;border-radius:12px;box-shadow:0 10px 36px #162e5730;padding:14px 24px}
+.formbox{display:grid;gap:14px;margin:15px 0}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.formbox label:not(.check){display:flex;flex-direction:column;gap:6px;font-size:13px;color:#354260;font-weight:500}
+.formbox :is(input:not([type=checkbox]),textarea,select){font:inherit;width:100%;min-width:0;background:#fafbfd;padding:10px 12px;color:#26334e;border-radius:8px;border:1px solid #dce1ea;outline-color:#6156ea}
+.formbox textarea{resize:vertical;min-height:71px}
+.check{display:flex;gap:9px;align-items:center;cursor:pointer}
+.check input{width:17px;height:17px;accent-color:var(--blue)}
+.pick{display:flex;gap:8px}.pick button,.line button{flex-shrink:0}
+#editor{width:min(620px,92%);max-width:none;max-height:90vh;overflow:auto;color:#162544}
+#editor .head{position:sticky;top:-20px;background:#fff;padding:8px 0}
+.notice{color:#405477;background:#f1f5fd;padding:12px 15px;border-radius:10px;font-size:13px;line-height:1.75}
+.danger{color:#ad3434}.primary:hover{background:#463fc8;color:white}
+button:disabled{cursor:wait;opacity:.62}button{white-space:nowrap}
+.meta{color:#697a99;font-size:12px}
+.job{border-top:1px solid var(--border);padding:14px 0;overflow-wrap:anywhere}
+.job:first-child{border:0}
+details summary{color:var(--blue);cursor:pointer}
+#services code{flex:1;line-height:1.9}.error{color:#b53831}
+#toolRows{max-height:230px;overflow:auto}#toolRows select{width:126px}
+body .nav.active{box-shadow:0 5px 15px #0a124632}
+@media(max-width:760px){.two{grid-template-columns:1fr}aside{overflow-x:auto}.foot{display:none}}
+@media(max-height:760px){aside{padding-block:14px;gap:4px}aside .nav{padding:8px 12px}.brand{padding-bottom:3px}.cap{margin-top:7px}}

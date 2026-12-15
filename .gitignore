@@ -8,3 +8,8 @@ release/
 *.jsonl
 *.local.*
 .DS_Store
+
+verify-native.cjs
+verify-tray.cjs
+*.dpapi
+*.bak

@@ -53,6 +53,13 @@ test('isolated gateway',async t=>{
   assert.equal((await fetch(admin+'/state',{headers:{Origin:'https://example.org'}})).status,403)
   assert.equal((await post('pause/extra')).status,400)
  })
+ await t.test('desktop management requires a local capability and rejects browser origins',async()=>{
+  const request=headers=>fetch(admin+'/manage',{method:'POST',headers,body:JSON.stringify({cmd:'snapshot'})})
+  assert.equal((await request({})).status,403)
+  const key=fs.readFileSync(path.join(home,'manage.key'),'utf8')
+  assert.equal((await request({'X-Local':key,Origin:admin})).status,403)
+  assert.equal((await request({'X-Local':key})).status,200)
+ })
  await t.test('file limits, hidden files and invalid paths',async()=>{
   fs.writeFileSync(path.join(files,'big.txt'),'a'.repeat(100001))
   for(const name of ['../text.md','.env','big.txt','aux.txt'])assert((await call('files_read',{name})).isError)
@@ -85,9 +92,11 @@ test('isolated gateway',async t=>{
  })
  await t.test('pause rejects pending operations and resume works',async()=>{
   const job=create();await pending();await post('pause')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'paused.json'))),true)
   assert((await job).isError)
   assert.equal((await state()).pending.length,0)
   await post('pause');assert(!(await call('gateway_status')).isError)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'paused.json'))),false)
  })
  await t.test('custom transport authentication and revocation',async()=>{
   const {key}=await (await post('enable')).json()
