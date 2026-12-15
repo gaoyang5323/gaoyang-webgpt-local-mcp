@@ -1,0 +1,10 @@
+node_modules/
+runtime/
+release/
+*.log
+*.key
+*.pem
+.env*
+*.jsonl
+*.local.*
+.DS_Store

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "idea",
+    "label": "IntelliJ IDEA MCP",
+    "type": "sse",
+    "url": "http://127.0.0.1:64342/sse",
+    "headers": {
+      "IJ_MCP_SERVER_PROJECT_PATH": "null"
+    },
+    "read": [
+      "get_project_modules",
+      "get_repositories"
+    ],
+    "approve": []
+  }
+]
