@@ -7,12 +7,19 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {Hub} from './core.mjs'
 process.chdir(import.meta.dirname)
 process.umask(0o077)
+const port=Number(process.env.XT_PORT||18744)
+if(!Number.isInteger(port)||port<1025||port>65533)throw Error('Invalid port')
 const home=process.env.XT_HOME||path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'Library','Application Support'),'XiaotongGateway')
 fs.mkdirSync(home,{recursive:true,mode:0o700})
 const secret=()=>randomBytes(32).toString('hex')
 const csrf=secret(),key=secret(),pending=new Map(),logfile=path.join(home,'audit.jsonl')
 const logs=[]
-try{logs.push(...fs.readFileSync(logfile,'utf8').trim().split('\n').slice(-80).reverse().map(line=>JSON.parse(line)))}catch{}
+const logo=fs.readFileSync('logo.png')
+if(fs.existsSync(logfile)){
+ for(const line of fs.readFileSync(logfile,'utf8').trim().split('\n').slice(-80).reverse()){
+  try{const row=JSON.parse(line);if(row?.at&&row.name)logs.push(row)}catch{}
+ }
+}
 let paused=false,custom=null,customKey=null
 function audit(row){
  const event={at:new Date().toISOString(),...row}
@@ -26,16 +33,22 @@ function approval(row,signal){
  if(pending.size>=8||signal.aborted)return false
  return new Promise(resolve=>{
   const id=secret(),until=Date.now()+45000
-  const finish=ok=>{clearTimeout(timer);pending.delete(id);resolve(ok)}
+  const abort=()=>finish(false)
+  const finish=ok=>{
+   clearTimeout(timer)
+   signal.removeEventListener('abort',abort)
+   pending.delete(id)
+   resolve(ok && !signal.aborted && Date.now()<until)
+  }
   const timer=setTimeout(()=>finish(false),45000)
-  signal.addEventListener('abort',()=>finish(false),{once:true})
+  signal.addEventListener('abort',abort,{once:true})
   pending.set(id,{id,...row,until,finish})
  })
 }
 const config=process.env.XT_CONFIG||'services.json'
 const services=JSON.parse(fs.readFileSync(config))
 {
- services.unshift({id:'files',label:'本地文件 · XiaotongFiles',type:'stdio',command:process.execPath,args:[path.resolve('files.mjs')],embedded:true,read:['list','read'],approve:['create']})
+ services.unshift({id:'files',label:'本地文件 · XiaotongFiles',type:'stdio',command:process.execPath,args:[path.resolve('files.mjs'),...(process.env.XT_FILES?[process.env.XT_FILES]:[])],embedded:true,read:['list','read'],approve:['create']})
 }
 const hub=new Hub(services,approval,audit)
 function deny(res,code){res.writeHead(code);res.end()}
@@ -55,11 +68,12 @@ function endpoint(port,token,source){
   if(req.url!='/mcp'||req.headers.origin)return deny(res,403)
   const header=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+token)
   if(header.length!==expected.length||!timingSafeEqual(header,expected))return deny(res,401)
-  if(paused||port===18746&&token!==customKey)return deny(res,503)
+  if(paused||source==='自建穿透'&&token!==customKey)return deny(res,503)
   if(req.method!=='POST')return deny(res,405)
   const tr=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
-  const server=hub.server(source)
-  res.once('close',()=>{server.close().catch(()=>{})})
+  const cancel=new AbortController()
+  const server=hub.server(source,cancel.signal)
+  res.once('close',()=>{cancel.abort();server.close().catch(()=>{})})
   await server.connect(tr)
   await tr.handleRequest(req,res)
  })
@@ -68,23 +82,24 @@ let ready=false
 async function check(){
  try{ready=(await fetch('http://127.0.0.1:18743/readyz',{signal:AbortSignal.timeout(1500)})).ok}catch{ready=false}
 }
-const admin='127.0.0.1:18744'
+const admin='127.0.0.1:'+port
 const html=fs.readFileSync('index.html')
-await listen(18744,async(req,res)=>{
+await listen(port,async(req,res)=>{
  if(req.headers.host!==admin||req.headers['x-forwarded-for']||req.headers.forwarded||req.headers.origin&&req.headers.origin!=='http://'+admin)return deny(res,403)
  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'")
  if(req.url==='/'&&req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)}
- if(req.url==='/logo.png'){res.setHeader('Content-Type','image/png');return res.end(fs.readFileSync('logo.png'))}
+ if(req.url==='/logo.png'){res.setHeader('Content-Type','image/png');return res.end(logo)}
  res.setHeader('Content-Type','application/json')
  if(req.url==='/state'&&req.method==='GET')return res.end(JSON.stringify({csrf,ready,paused,custom:!!custom,services:hub.summary(),tools:hub.tools().map(t=>[t.name,t.annotations.readOnlyHint,t.description]),logs,pending:[...pending.values()]}))
  if(req.method!=='POST'||req.headers.origin!=='http://'+admin||req.headers['x-csrf']!==csrf)return deny(res,403)
+ if(!/^\/(?:pause|retry|enable|disable|(?:yes|no)\/[a-f0-9]{64})$/.test(req.url))return deny(res,400)
  const [,action,id]=req.url.split('/')
  if(action==='pause'){paused=!paused;if(paused)for(const p of pending.values())p.finish(false)}
- else if(action==='yes'||action==='no')pending.get(id)?.finish(action==='yes'&&!paused)
- else if(action==='retry')await hub.refresh()
+ else if(action==='yes'||action==='no'){if(!pending.has(id))return deny(res,409);pending.get(id).finish(action==='yes'&&!paused)}
+ else if(action==='retry')void hub.refresh().catch(console.error)
  else if(action==='enable'&&!custom){
   const k=secret()
-  custom=await endpoint(18746,k,'自建穿透');customKey=k
+  custom=await endpoint(port+2,k,'自建穿透');customKey=k
   return res.end(JSON.stringify({key:k}))
  }else if(action==='disable'&&custom){
   customKey=null;custom.close();custom.closeAllConnections();custom=null
@@ -92,11 +107,11 @@ await listen(18744,async(req,res)=>{
  }else return deny(res,400)
  res.end('{}')
 })
-await hub.refresh()
-await endpoint(18745,key,'OpenAI')
+hub.initialDiscovery=Promise.race([hub.refresh().catch(console.error),new Promise(resolve=>setTimeout(resolve,1200))])
+await endpoint(port+1,key,'OpenAI')
 fs.writeFileSync(path.join(home,'relay.key'),key)
 fs.writeFileSync(path.join(home,'gateway.pid'),String(process.pid))
-await check()
+void check()
 setInterval(check,5000)
 setInterval(()=>hub.refresh(),30000)
 console.log('http://'+admin)

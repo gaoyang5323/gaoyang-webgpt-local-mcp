@@ -6,7 +6,7 @@ import {Server} from '@modelcontextprotocol/sdk/server/index.js'
 import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js'
 import Ajv from 'ajv'
 
-export const identity={name:'gaoyang-webgpt-local-mcp',version:'2.0.0'}
+export const identity={name:'gaoyang-webgpt-local-mcp',version:'2.0.1'}
 const ajv=new Ajv({strict:false,addUsedSchema:false,ownProperties:true})
 export function transport(s){
  if(s.type==='stdio')return new StdioClientTransport({command:s.command,args:s.args,stderr:'ignore',env:{PYTHONUTF8:'1',...(s.embedded?{ELECTRON_RUN_AS_NODE:'1'}:{})}})
@@ -25,7 +25,7 @@ export class Hub{
  }
  async connect(s){
   if(s.busy||s.client)return
-  s.busy=true
+  s.busy=true;s.state='连接中'
   const cfg=s.config,client=new Client(identity)
   let timer
   const offline=()=>{
@@ -63,10 +63,14 @@ export class Hub{
  refresh(){return Promise.all(this.services.map(s=>this.connect(s)))}
  summary(){return this.services.map(({config:c,state,names})=>({id:c.id,label:c.label,type:c.type,state,names}))}
  tools(){return [{name:'gateway_status',description:'查看小彤网关在线服务及授权工具',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},...[...this.routes.values()].map(r=>r.spec)]}
- server(source){
+ server(source,connection){
   const server=new Server(identity,{capabilities:{tools:{}}})
-  server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:this.tools()}))
+  server.setRequestHandler(ListToolsRequestSchema,async()=>{
+   if(this.initialDiscovery)await this.initialDiscovery
+   return {tools:this.tools()}
+  })
   server.setRequestHandler(CallToolRequestSchema,async({params:{name,arguments:args={}}},{signal})=>{
+   if(connection)signal=AbortSignal.any([signal,connection])
    let status='失败',start=Date.now()
    try{
     if(name==='gateway_status'){status='成功';return {content:[{type:'text',text:JSON.stringify(this.summary())}]}}

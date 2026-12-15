@@ -9,7 +9,7 @@ def add(z,name,data,mode=0o644):
 def code(z,p):
  for name in files:add(z,p+name,Path(name).read_bytes())
  add(z,p+'services.json',json.dumps([s for s in config if s['id']=='idea'],ensure_ascii=False))
- add(z,p+'package.json',json.dumps(dict(name='gaoyang-webgpt-local-mcp',productName='WebGPT to Local MCP by Gaoyang',main='desktop.cjs',version='2.0.0')))
+ add(z,p+'package.json',json.dumps(dict(name='gaoyang-webgpt-local-mcp',productName='WebGPT to Local MCP by Gaoyang',main='desktop.cjs',version='2.0.1')))
  add(z,p+'portable.flag','1')
  for f in Path('node_modules').rglob('*'):
   if f.is_file() and '.bin' not in f.parts:add(z,p+f.as_posix(),f.read_bytes())
@@ -37,7 +37,7 @@ for kind,h in sha.items():
    add(z,'relay.cmd','@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%~dp0GaoyangMCP.exe" "%~dp0resources\\app\\relay.mjs"\r\n')
   else:
    code(z,base+'Resources/gateway/')
-   add(z,base+'Info.plist',plistlib.dumps(dict(CFBundleName='WebGPT to Local MCP by Gaoyang',CFBundleDisplayName='WebGPT to Local MCP by Gaoyang',CFBundleExecutable='Xiaotong',CFBundleIdentifier='com.gaoyang.webgptmcp',CFBundlePackageType='APPL',CFBundleShortVersionString='2.0.0',CFBundleVersion='2',CFBundleIconFile='AppIcon',NSHighResolutionCapable=True)))
+   add(z,base+'Info.plist',plistlib.dumps(dict(CFBundleName='WebGPT to Local MCP by Gaoyang',CFBundleDisplayName='WebGPT to Local MCP by Gaoyang',CFBundleExecutable='Xiaotong',CFBundleIdentifier='com.gaoyang.webgptmcp',CFBundlePackageType='APPL',CFBundleShortVersionString='2.0.1',CFBundleVersion='201',CFBundleIconFile='AppIcon',NSHighResolutionCapable=True)))
    png=Path('logo.png').read_bytes()
    add(z,base+'Resources/AppIcon.icns',struct.pack('>4sI4sI',b'icns',len(png)+16,b'ic09',len(png)+8)+png)
    head='#!/bin/sh\nR="$(cd "$(dirname "$0")/../Resources" && pwd)" || exit 1\nexport PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"\n'

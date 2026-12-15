@@ -1,7 +1,7 @@
 const {app,BrowserWindow,Menu,dialog,shell}=require('electron')
 const path=require('node:path'),fs=require('node:fs'),{spawn}=require('node:child_process'),os=require('node:os')
-const url='http://127.0.0.1:18744/', mac=process.platform==='darwin', preview=process.argv.includes('--verify-ui')
-const dir=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'Library','Application Support'),'XiaotongGateway')
+const url='http://127.0.0.1:'+(Number(process.env.XT_PORT||18744))+'/', mac=process.platform==='darwin', preview=process.argv.includes('--verify-ui')
+const dir=process.env.XT_HOME||path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'Library','Application Support'),'XiaotongGateway')
 const portable=mac||fs.existsSync(path.join(__dirname,'portable.flag'))
 const cfg=portable?path.join(dir,'services.json'):path.join(__dirname,'services.json')
 let win,child

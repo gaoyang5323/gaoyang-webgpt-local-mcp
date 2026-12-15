@@ -4,7 +4,7 @@
 
 通过网页版 ChatGPT 调用本地 MCP 工具。桌面端统一管理隧道、工具权限、审批和调用记录。
 
-[下载 v2.0.0](https://github.com/gaoyang5323/gaoyang-webgpt-local-mcp/releases/tag/v2.0.0) · [跨平台使用说明](跨平台说明.txt)
+[下载最新版本](https://github.com/gaoyang5323/gaoyang-webgpt-local-mcp/releases/latest) · [跨平台使用说明](跨平台说明.txt)
 
 ## 快速使用
 
