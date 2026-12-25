@@ -6,7 +6,126 @@ function toast(msg){
  clearTimeout(flashTimer);flashTimer=setTimeout(()=>t.hidden=true,4200)
 }
 window.addEventListener('unhandledrejection',e=>{e.preventDefault();toast(e.reason?.message||'操作未完成')})
+// The desktop can manage services. The loopback page can only decide pending calls.
+let catalog=[],loadingCatalog=false,changingTool=false
+const deciding=new Set()
+const toolName=(s,n)=>(s.prefix??s.id+'_')+n
+const permission=(s,n)=>s.approve.includes(n)?'需审批':s.read.includes(n)?'只读':'未开放'
+async function loadCatalog(){
+ if(!desktop||loadingCatalog||page!==3)return
+ loadingCatalog=true
+ try{
+  const data=await invoke('snapshot')
+  catalog=data.services
+  $('catalogError').hidden=true
+ }catch{
+  catalog=[]
+  $('catalogError').hidden=false
+ }finally{loadingCatalog=false;if(page===3)tools()}
+}
+function drawTools(){
+ if(!state)return
+ const rows=new Map(state.tools.map(([name,ro,desc])=>[name,{name,ro,desc,mode:ro?'只读':'需审批'}]))
+ const owners=new Map()
+ for(const service of state.services)for(const name of service.names)owners.set(name,service.id)
+ for(const s of catalog){
+  const connected=state.services.some(x=>x.id===s.id&&x.state==='在线')
+  if(!connected)continue
+  for(const n of s.available){
+   const name=toolName(s,n),mode=permission(s,n)
+   if(mode==='未开放'&&!rows.has(name))rows.set(name,{name,mode,desc:s.label+' · '+n,service:s.id,original:n})
+   else if(owners.get(name)===s.id&&rows.has(name)&&mode!=='未开放')Object.assign(rows.get(name),{mode,service:s.id,original:n})
+  }
+ }
+ const term=$('query').value.trim().toLowerCase(),filter=$('filter').selectedIndex
+ const list=[...rows.values()].filter(r=>[true,r.ro,r.ro===false,r.mode==='未开放' ][filter]&&
+  (r.name+' '+r.desc+' '+(r.service||'')).toLowerCase().includes(term))
+ fill('tools',list.map(r=>{
+  const off=r.mode==='未开放',id=esc(r.name)
+  const label=off?'开启权限':r.mode==='需审批'?'关闭权限':'管理'
+  const button=r.service?'<button class="'+(off?'primary':'')+'" data-service="'+esc(r.service)+'" data-original="'+esc(r.original)+'" data-mode="'+r.mode+'" aria-label="'+label+' '+id+'"'+(changingTool?' disabled':'')+'>'+label+'</button>':''
+  return '<div class="line tool"><div class="toolText"><code>'+id+'</code><p>'+esc(r.desc)+'</p></div><div class="flex toolActions">'+pill(!!r.ro,r.mode)+button+'</div></div>'
+ }).join('')||empty('未找到匹配工具'))
+}
+function renderRequests(){
+ const requests=state.pending.filter(r=>/^[a-f0-9]{64}$/.test(r.id)&&r.until>Date.now())
+ if(page!==3&&page!==4)return
+ $('requestEmpty').hidden=page!==4||requests.length>0
+ $('approvals').hidden=!requests.length
+ const list=$('approvalList')
+ // Keep request IDs bound to their buttons even when another request expires.
+ for(const card of [...list.children])if(!requests.some(r=>r.id===card.dataset.request))card.remove()
+ for(const r of requests){
+  let card=list.querySelector('[data-request="'+r.id+'"]')
+  if(!card){
+   card=document.createElement('article')
+   card.dataset.request=r.id
+   card.innerHTML='<div class="head"><code>'+esc(r.name)+'</code><span class="remaining"></span></div><p>来源 · '+esc(r.source)+'</p><pre tabindex="0">'+esc(JSON.stringify(r.args??{},null,2))+'</pre><div class="flex"><button class="danger" data-decision="no">拒绝本次</button><button class="primary" data-decision="yes">批准本次</button></div>'
+   list.append(card)
+  }
+  card.querySelector('.remaining').textContent='剩余 '+Math.ceil((r.until-Date.now())/1000)+' 秒'
+  for(const b of card.querySelectorAll('button'))b.disabled=deciding.has(r.id)||state.paused
+ }
+}
+$('approvalList').onclick=async e=>{
+ const choice=e.target.dataset.decision
+ if(!['yes','no'].includes(choice))return
+ const id=e.target.closest('[data-request]').dataset.request
+ if(deciding.has(id)||state.paused)return
+ if(!state.pending.some(r=>r.id===id&&r.until>Date.now())){renderRequests();return toast('请求已过期')}
+ deciding.add(id);renderRequests()
+ try{
+  const path=choice+'/'+id
+  if(desktop)await invoke('action',{path,csrf:state.csrf})
+  else{
+   const response=await fetch('/'+path,{method:'POST',headers:{'X-CSRF':state.csrf},redirect:'error'})
+   if(!response.ok)throw Error('请求已过期或已处理')
+  }
+  state.pending=state.pending.filter(r=>r.id!==id)
+  toast(choice==='yes'?'已批准本次请求，执行结果见调用记录':'已拒绝本次请求')
+ }catch(err){toast(err.message)}
+ finally{await update();deciding.delete(id);renderRequests()}
+}
+$('tools').onclick=async e=>{
+ const {service:id,original:n,mode}=e.target.dataset
+ if(!desktop||!id||!n||changingTool)return
+ if(!['未开放','需审批'].includes(mode))return edit(id)
+ const enable=mode==='未开放'
+ const s=catalog.find(x=>x.id===id)
+ if(!s)return
+ const dlg=$('toolConfirm')
+ $('grantTitle').textContent=enable?'开启权限':'关闭权限'
+ $('grantName').textContent=s.label+' · '+toolName(s,n)
+ $('grantInfo').textContent=enable?'开启后，每次调用都需要你在工具目录或审批中心批准。保存后请在 ChatGPT 插件设置中刷新工具。':'关闭后，新的请求将无法调用此工具。保存后请在 ChatGPT 插件设置中刷新工具。'
+ $('grantApply').textContent=enable?'确认开启':'确认关闭'
+ $('grantCancel').onclick=()=>dlg.close()
+ $('grantApply').onclick=async()=>{
+  dlg.close()
+  if(changingTool)return
+  changingTool=true;tools()
+  try{
+   const latest=(await snapshot()).services.find(x=>x.id===id)
+   if(!latest||!latest.available.includes(n)||permission(latest,n)!==mode||
+    ['type','url','command','args','prefix'].some(k=>JSON.stringify(latest[k])!==JSON.stringify(s[k])))throw Error('服务配置已变化，请重新选择')
+   const current=await invoke('state')
+   const service=current.services.find(x=>x.id===id)
+   if(current.services.some(x=>x.id!==id&&x.names.includes(toolName(latest,n))))throw Error('同名工具已由其他服务使用')
+   if(!service||service.state!=='在线'||current.pending.some(r=>service.names.includes(r.name)))throw Error('请确认服务在线并先处理该服务的待审批请求')
+   const {available,...config}=latest
+   config.approve=enable?[...config.approve,n]:config.approve.filter(x=>x!==n)
+   await invoke('save',{...config,edit:true})
+   await update()
+   const live=state.services.find(x=>x.id===id)
+   if(live?.state!=='在线'||live.names.includes(toolName(s,n))!==enable)throw Error('已保存，请在 MCP 服务中检查连接状态')
+   toast((enable?'已开启，调用时需审批':'已关闭')+'。请在 ChatGPT 刷新工具列表')
+  }catch(err){toast(err.message)}
+  finally{changingTool=false;await loadCatalog();tools()}
+ }
+ dlg.showModal()
+}
+window.toolDirectory={drawTools,renderRequests}
 if(!desktop){
+ $('filter').options[3].hidden=true
  for(const id of ['tunnelForm','folder','jobs','settings'])$(id).innerHTML='<section class="notice">请在 WebGPT MCP 桌面窗口中管理此项。本地浏览器仅提供概览、审批和连接状态。</section>'
  $('add').hidden=true
  return
@@ -98,6 +217,7 @@ async function settings(){
  bind('release',()=>invoke('releases'))
 }
 async function sync(){
+ if(page===3&&!document.hidden&&!changingTool)loadCatalog()
  if(page===7&&!document.hidden)renderJobs((await snapshot()).jobs)
  if(page===1&&$('connection')&&!document.hidden){
   const p=await prefs()
@@ -105,6 +225,7 @@ async function sync(){
  }
 }
 window.panel={enter(i){
+ if(i===3)loadCatalog()
  if(i!==1&&$('api'))$('api').value=''
  if(i!==8&&$('token'))$('token').value=''
  if(i!==7)$('jobs').innerHTML=''

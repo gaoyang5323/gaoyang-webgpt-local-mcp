@@ -11,13 +11,16 @@
 <section class="tunnel"><div class="head"><div class="flex"><span class="tile" data-icon="link"></span><div><h2>OpenAI 官方隧道</h2><small>tunnel-client</small></div></div><span id="official"></span></div><div class="line"><code>127.0.0.1:18743</code><button class="link" id="help">隧道设置 →</button></div></section>
 <section class="tunnel"><div class="head"><div class="flex"><span class="tile azure" data-icon="cloud"></span><div><h2>自建穿透</h2><small>Streamable HTTP</small></div></div><span id="custom"></span></div><div class="line"><code>127.0.0.1:18746/mcp</code><button class="link" id="toggle"></button></div></section></div>
 <div data-page="1" id="tunnelForm"></div><section data-page="02"><div class="head"><h2>MCP 服务</h2><div class="flex"><button class="primary desktop" id="add">＋ 添加服务</button><button class="link" id="retry">↻　重连离线服务</button></div></div><div id="services"></div></section>
-<section data-page="3"><div class="head"><h2>工具目录</h2><div class="flex"><input id="query" placeholder="搜索工具名称或说明"><select id="filter"><option>全部权限</option><option>只读</option><option>需审批</option></select></div></div><div id="tools"></div></section>
-<div data-page="4" id="requests"></div>
+<section data-page="34" id="approvals" hidden><div class="head"><h2>待审批请求</h2><small>仅对本次调用生效</small></div><div id="approvalList"></div></section>
+<section data-page="4" id="requestEmpty" hidden><div class="empty">暂无待审批请求</div></section>
+<section data-page="3"><div class="head"><h2>工具目录</h2><div class="flex"><input id="query" placeholder="搜索工具名称或说明"><select id="filter"><option>全部权限</option><option>只读</option><option>需审批</option><option>未开放</option></select></div></div><p id="catalogError" hidden>未能读取权限配置，正在重试。</p><div id="tools"></div></section>
 <section data-page="05" class="history"><div class="head"><h2>调用记录</h2><button class="link" id="all">查看全部 →</button></div><div id="events"></div></section>
 <div id="folder" data-page="6"></div><div id="jobs" data-page="7"></div><div id="settings" data-page="8"></div></div></main>
 <dialog id="secret"><h2>自建穿透已启用</h2><p>仅将 18746 端口接入 HTTPS 反向代理。请立即保存以下 Bearer 令牌，关闭窗口后无法再次查看。</p><pre id="key"></pre><button id="done">已保存</button></dialog>
 <dialog id="info"><h2>官方隧道接入</h2><p>隧道客户端通过 relay.mjs 转发到本机网关。就绪状态来自 18743 端口的健康检查。请在 ChatGPT 插件中刷新工具，并调用 gateway_status 验证实际连接。</p><p>保持管理端口 18744 和内部端口 18745 仅供本机使用。Mac 首次接入请参阅随附说明。</p><form method="dialog"><br><button class="primary">知道了</button></form></dialog>
-<dialog id="editor"></dialog><div id="toast" hidden></div>
+<dialog id="editor"></dialog>
+<dialog id="toolConfirm" aria-labelledby="grantTitle"><h2 id="grantTitle"></h2><code id="grantName"></code><p id="grantInfo"></p><div class="flex"><button id="grantCancel" autofocus>取消</button><button class="primary" id="grantApply">确认</button></div></dialog>
+<div id="toast" hidden></div>
 <script>
 const desktop=!!window.desk
 const invoke=async(cmd,data={})=>{
@@ -45,12 +48,11 @@ $('done').onclick=()=>$('secret').close()
 $('pause').onclick=()=>action('pause')
 $('toggle').onclick=()=>action(state.custom?'disable':'enable')
 $('retry').onclick=()=>action('retry')
-$('requests').onclick=e=>{if(e.target.dataset.path)action(e.target.dataset.path)}
 const paths={home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',link:'M9 15l6-6M10 7l2-2a5 5 0 017 7l-2 2M14 17l-2 2a5 5 0 01-7-7l2-2',server:'M3 3h18v7H3z M3 14h18v7H3z M7 6.5h1M7 17.5h1',tool:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',shield:'M12 2l9 4v6q-1 7-9 10-8-3-9-10V6zM8 12l3 3 5-6',clock:'M3 12a9 9 0 109-9q-6 0-9 5M3 3v5h5M12 7v6l3 2',cloud:'M7 18a5 5 0 010-10 6 6 0 0111 2 4 4 0 010 8z',pause:'M9 5v14M15 5v14',go:'M6 4l13 8-13 8z',code:'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16'}
 const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'
 const names=['网关概览','隧道连接','MCP 服务','工具目录','审批中心','调用记录','文件权限','Codex 任务','偏好设置']
 const extra=['M3 5h7l2 3h9v12H3z','M4 5l6 7-6 7M12 19h8','M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zM13 15h4v4h-4z']
-const subs=['查看连接状态与最近的工具调用。','管理官方隧道和受令牌保护的本地入口。','服务离线后每 30 秒自动重连。','仅展示服务白名单内的工具。','确认来源和参数后再批准，45 秒未处理将自动拒绝。','最近 80 次调用，仅记录工具、来源、状态及耗时。','仅授权所选目录的顶层文本文件。','按提交顺序逐个执行，只读分析项目。','设置系统托盘、登录自启与版本检查。']
+const subs=['查看连接状态与最近的工具调用。','管理官方隧道和受令牌保护的本地入口。','服务离线后每 30 秒自动重连。',desktop?'按工具管理权限，在此批准或拒绝本次调用。':'在此处理待审批请求，开启权限请使用桌面端。','确认来源和参数后再批准，45 秒未处理将自动拒绝。','最近 80 次调用，仅记录工具、来源、状态及耗时。','仅授权所选目录的顶层文本文件。','按提交顺序逐个执行，只读分析项目。','设置系统托盘、登录自启与版本检查。']
 let page=0
 $('nav').style.cssText='display:contents'
 $('nav').innerHTML=names.map((n,i)=>(i===4?'<div class="cap">安全与审计</div>':'')+'<button class="nav">'+(i<6?icon(Object.keys(paths)[i]):'<svg viewBox="0 0 24 24"><path d="'+extra[i-6]+'"/></svg>')+n+(i===4?'<span id="num"></span>':'')+'</button>').join('')
@@ -73,11 +75,7 @@ const pill=(ok,t)=>'<span class="badge '+(ok?'':'dim')+'">'+esc(t)+'</span>'
 const tile=(k,c='')=>'<span class="tile '+c+'">'+icon(k)+'</span>'
 const fill=(id,h)=>{if($(id)._v!==h){$(id).innerHTML=h;$(id)._v=h}}
 const empty=t=>'<div class="empty">'+t+'</div>'
-function tools(){
- if(!state)return
- const list=state.tools.filter(t=>t.join(' ').toLowerCase().includes($('query').value.toLowerCase())&&[true,t[1],!t[1]][$('filter').selectedIndex])
- fill('tools',list.map(([n,ro,d])=>'<div class="line tool"><div><code>'+esc(n)+'</code><p>'+esc(d)+'</p></div>'+pill(ro,ro?'只读':'需审批')+'</div>').join('')||empty('未找到匹配工具'))
-}
+function tools(){window.toolDirectory?.drawTools()}
 $('query').oninput=$('filter').onchange=tools
 function render(){
  const s=state
@@ -95,8 +93,8 @@ function render(){
  const stat=(k,c,n,t)=>'<div class="stat">'+tile(k,c)+'<div><small>'+t+'</small><strong>'+n+'</strong></div></div>'
  fill('metrics',stat('server','aqua',s.services.filter(t=>t.state==='在线').length+'<em> / '+s.services.length+'</em>','在线服务')+stat('tool','',s.tools.length,'已授权工具')+stat('shield','amber',s.pending.length,'待审批请求'))
  fill('services',s.services.map(t=>'<div class="line"><div class="flex">'+tile('code',t.type==='stdio'?'':'azure')+'<div><b>'+esc(t.label)+'</b><p>'+esc(t.type.toUpperCase())+'　·　'+t.names.length+' 个工具</p></div></div>'+pill(t.state==='在线',t.state)+'</div>'+(page===2?'<div class="line"><code style="overflow-wrap:anywhere">'+esc(t.names.join('   ')||'暂无已授权工具')+'</code>'+(desktop&&t.type!=='internal'?'<button data-edit="'+esc(t.id)+'">编辑</button>':'')+'</div>':'')).join('')||empty('尚未添加服务，点击「添加服务」开始配置'))
+ window.toolDirectory?.renderRequests()
  if(page===3)tools()
- fill('requests',s.pending.map(p=>'<section><h2>'+esc(p.source)+' / '+esc(p.name)+'　截止 '+new Date(p.until).toLocaleTimeString()+'</h2><pre>'+esc(JSON.stringify(p.args,null,2))+'</pre><button data-path="no/'+p.id+'">拒绝</button> <button class="primary" data-path="yes/'+p.id+'">批准本次操作</button></section>').join('')||'<section>'+empty('暂无待审批请求')+'</section>')
  fill('events',s.logs.slice(0,page===0?4:80).map(e=>'<div class="line event"><small>'+new Date(e.at).toLocaleTimeString('zh-CN',{hour12:false})+'</small><small>'+esc(e.source)+'</small><code>'+esc(e.name)+'</code><small>'+e.ms+' ms</small>'+pill(e.status==='成功',e.status)+'</div>').join('')||empty('等待首次工具调用'))
 }
 async function update(){
